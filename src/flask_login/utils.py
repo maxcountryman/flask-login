@@ -195,6 +195,28 @@ def login_user(user, remember=False, duration=None, force=False, fresh=True):
                 raise Exception(
                     f"duration must be a datetime.timedelta, instead got: {duration}"
                 ) from e
+        else:
+            # Use the configured duration, not a custom duration left
+            # over from an earlier login_user call in this session.
+            session.pop("_remember_seconds", None)
+    else:
+        # A pending "set" from an earlier login_user call in this
+        # request must not survive a later call that does not ask to
+        # be remembered.
+        if session.get("_remember") == "set":
+            session.pop("_remember")
+            session.pop("_remember_seconds", None)
+
+        # An existing remember cookie for a different user must not
+        # outlive this login, or it would silently log the previous
+        # user back in once this session ends. A cookie for the same
+        # user is left alone.
+        if has_request_context():
+            cookie_name = current_app.config.get("REMEMBER_COOKIE_NAME", COOKIE_NAME)
+            cookie = request.cookies.get(cookie_name)
+            if cookie is not None and decode_cookie(cookie) != str(user_id):
+                session["_remember"] = "clear"
+                session.pop("_remember_seconds", None)
 
     current_app.login_manager._update_request_context_with_user(user)
     user_logged_in.send(current_app._get_current_object(), user=_get_user())

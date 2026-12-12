@@ -628,6 +628,57 @@ class LoginTestCase(unittest.TestCase):
             remembered_result = c.get("/is-remembered")
             self.assertEqual("True", remembered_result.data.decode("utf-8"))
 
+    def test_remember_me_cancelled_by_later_login_without_remember(self):
+        @self.app.route("/login-remember-then-plain")
+        def login_remember_then_plain():
+            login_user(notch, remember=True)
+            return str(login_user(steve))
+
+        with self.app.test_client() as c:
+            c.get("/login-remember-then-plain")
+            self.assertIsNone(c.get_cookie(self.remember_cookie_name))
+            self._delete_session(c)
+            username_result = c.get("/username")
+            self.assertEqual("Anonymous", username_result.data.decode("utf-8"))
+
+    def test_remember_cookie_for_previous_user_cleared_on_login(self):
+        @self.app.route("/login-steve")
+        def login_steve():
+            return str(login_user(steve))
+
+        with self.app.test_client() as c:
+            c.get("/login-notch-remember")
+            c.get("/login-steve")
+            self._delete_session(c)
+            username_result = c.get("/username")
+            self.assertEqual("Anonymous", username_result.data.decode("utf-8"))
+
+    def test_remember_cookie_for_same_user_kept_on_plain_login(self):
+        with self.app.test_client() as c:
+            c.get("/login-notch-remember")
+            c.get("/login-notch")
+            self._delete_session(c)
+            username_result = c.get("/username")
+            self.assertEqual("Notch", username_result.data.decode("utf-8"))
+
+    def test_remember_me_default_duration_after_custom_duration(self):
+        duration = self.app.config["REMEMBER_COOKIE_DURATION"] = timedelta(days=2)
+
+        @self.app.route("/login-remember-custom-then-default")
+        def login_remember_custom_then_default():
+            login_user(notch, remember=True, duration=timedelta(hours=7))
+            return str(login_user(notch, remember=True))
+
+        c = self.app.test_client()
+        c.get("/login-remember-custom-then-default")
+        cookie = c.get_cookie(self.remember_cookie_name)
+        self.assertIsNotNone(cookie)
+        self.assertIsNotNone(cookie.expires)
+        expected_date = datetime.now(timezone.utc) + duration
+        difference = expected_date - cookie.expires
+        self.assertLess(difference, timedelta(seconds=10))
+        self.assertGreater(difference, timedelta(seconds=-10))
+
     def test_remember_me_uses_custom_cookie_parameters(self):
         name = self.app.config["REMEMBER_COOKIE_NAME"] = "myname"
         duration = self.app.config["REMEMBER_COOKIE_DURATION"] = timedelta(days=2)
